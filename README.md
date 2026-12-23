@@ -2,6 +2,8 @@
 
 Read any EVM wallet in one screen.
 
+**Live demo:** https://rahmadn24.github.io/web3-wallet-intelligence/
+
 ![ChainLens desktop result](docs/screenshots/desktop-result-full.png)
 
 ## Problem
@@ -76,6 +78,14 @@ Activity scans a bounded recent block range of curated-token Transfer events, no
 ## Security
 
 No seed phrase, no private key, no signature requests, no transactions. The wallet connection reads only the account address and chain id, and ChainLens never asks you to switch networks. If any page claiming to be ChainLens asks for keys or signatures, close it.
+
+## Deployment
+
+GitHub Pages serves the `gh-pages` branch. Pushing to `main` runs
+`.github/workflows/deploy-pages.yml`, which tests, builds, and publishes
+`dist/` to `gh-pages`. That branch is generated output; do not edit it by
+hand, and do not switch Pages to the Actions source, the workflow already
+publishes the branch Pages is configured to serve.
 
 ## Roadmap
 

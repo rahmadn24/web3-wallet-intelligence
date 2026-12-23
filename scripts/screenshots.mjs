@@ -73,4 +73,55 @@ await shot('mobile-result-full', 390, 844, demoUrl, '.results');
   console.log('mobile-invalid done');
   await page.close();
 }
+
+// Extra QA states: loading, RPC error, partial prices, sticky share after scroll.
+async function stateShot(name, width, height, setup, act) {
+  const page = await browser.newPage({ viewport: { width, height } });
+  await setup(page);
+  await page.goto(demoUrl, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
+  if (act) await act(page);
+  await page.waitForTimeout(500);
+  const metrics = await page.evaluate(async () => {
+    await document.fonts.load('700 16px Sora', 'ChainLens');
+    await document.fonts.load('500 16px "IBM Plex Mono"', '0x1234');
+    const sticky = document.querySelector('.sticky-share');
+    const trust = document.querySelector('.trust-line');
+    const sr = sticky?.getBoundingClientRect();
+    const tr = trust?.getBoundingClientRect();
+    return {
+      overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      stickyVisible: sticky?.classList.contains('sticky-share-visible') ?? null,
+      stickyOverlapsTrust: Boolean(sr && tr && sr.top < tr.bottom && sr.bottom > tr.top),
+      sora: document.fonts.check('700 16px Sora', 'ChainLens'),
+      mono: document.fonts.check('500 16px "IBM Plex Mono"', '0x1234'),
+    };
+  });
+  await page.screenshot({ path: `docs/screenshots/${name}.png` });
+  console.log(name, JSON.stringify(metrics));
+  await page.close();
+}
+
+const rpcPattern = /publicnode\.com|cloudflare-eth\.com|rpc\.ankr\.com|base\.org|arbitrum\.io|polygon-rpc\.com/;
+await stateShot('desktop-loading', 1440, 900, async (page) => {
+  await page.route(rpcPattern, async (route) => {
+    await new Promise((r) => setTimeout(r, 8000));
+    await route.abort('timedout').catch(() => {});
+  });
+}, async (page) => { await page.waitForSelector('.loading-state', { timeout: 10000 }).catch(() => {}); });
+
+await stateShot('desktop-error', 1440, 900, async (page) => {
+  await page.route(rpcPattern, (route) => route.abort('connectionfailed'));
+}, async (page) => { await page.waitForSelector('.error-panel', { timeout: 45000 }).catch(() => {}); });
+
+await stateShot('desktop-partial', 1440, 900, async (page) => {
+  await forwardPublicRequests(page);
+  await page.route(/coins\.llama\.fi/, (route) => route.abort('connectionfailed'));
+}, async (page) => { await page.waitForSelector('.results', { timeout: 45000 }).catch(() => {}); });
+
+await stateShot('mobile-result-viewport', 390, 844, forwardPublicRequests, async (page) => {
+  await page.waitForSelector('.results', { timeout: 45000 }).catch(() => {});
+  await page.evaluate(() => window.scrollTo(0, document.querySelector('.results').offsetTop + 400));
+  await page.waitForTimeout(600);
+});
+
 await browser.close();

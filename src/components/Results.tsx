@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatPercent, formatUnits, formatUsd, shortAddress } from '../domain/format';
 import { portfolioTotals, sortTokens } from '../domain/portfolio';
 import { buildInsights } from '../domain/summary';
@@ -11,7 +11,25 @@ function copyText(text: string): Promise<boolean> {
 export function Results({ snapshot, shareUrl }: { snapshot: Snapshot; shareUrl: string }) {
   const s = snapshot;
   const totals = portfolioTotals(s);
-  const insights = buildInsights(s);
+  const allInsights = buildInsights(s);
+  // Stablecoin share and gas readiness already have metric blocks above the
+  // list; repeating them as insights reads as duplication.
+  const insights = allInsights.filter(
+    (i) => i.title !== 'Stablecoin concentration' && i.title !== 'Gas ready' && i.title !== 'Low gas balance',
+  );
+  const gasInsight = allInsights.find((i) => i.title === 'Gas ready' || i.title === 'Low gas balance');
+  const [stickyVisible, setStickyVisible] = useState(false);
+  const headRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = headRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setStickyVisible(!entry.isIntersecting && entry.boundingClientRect.top < 0),
+      { rootMargin: '-64px 0px 0px 0px' },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const [sortBy, setSortBy] = useState<'value' | 'name'>('value');
   const [copied, setCopied] = useState<string | null>(null);
   const visibleTokens = sortTokens(s.tokens.filter((t) => t.raw > 0n), sortBy);
@@ -42,7 +60,7 @@ export function Results({ snapshot, shareUrl }: { snapshot: Snapshot; shareUrl: 
 
   return (
     <div className="results">
-      <div className="results-head">
+      <div className="results-head" ref={headRef}>
         <div className="results-identity">
           <span className="dot" style={{ background: s.chain.colorVar }} aria-hidden="true" />
           <span className="mono results-address" title={s.address}>{shortAddress(s.address)}</span>
@@ -112,7 +130,7 @@ export function Results({ snapshot, shareUrl }: { snapshot: Snapshot; shareUrl: 
             </p>
           )}
 
-          <section className="panel" aria-labelledby="portfolio-title">
+          <section className="panel panel-portfolio" aria-labelledby="portfolio-title">
             <div className="panel-head">
               <div>
                 <h2 id="portfolio-title">Portfolio</h2>
@@ -147,7 +165,7 @@ export function Results({ snapshot, shareUrl }: { snapshot: Snapshot; shareUrl: 
                     <tr>
                       <td>
                         <span className="token-cell">
-                          <span className="token-icon" aria-hidden="true">{s.chain.nativeSymbol.slice(0, 1)}</span>
+                          <TokenIcon symbol={s.chain.nativeSymbol} />
                           <span>
                             <span className="token-symbol">{s.chain.nativeSymbol}</span>
                             <span className="token-name">Native token</span>
@@ -167,7 +185,7 @@ export function Results({ snapshot, shareUrl }: { snapshot: Snapshot; shareUrl: 
                       <tr key={t.token.address}>
                         <td>
                           <span className="token-cell">
-                            <span className="token-icon" aria-hidden="true">{t.token.symbol.slice(0, 1)}</span>
+                            <TokenIcon symbol={t.token.symbol} />
                             <span>
                               <span className="token-symbol">{t.token.symbol}</span>
                               <span className="token-name">{t.token.name}</span>
@@ -196,7 +214,7 @@ export function Results({ snapshot, shareUrl }: { snapshot: Snapshot; shareUrl: 
                   <article className="token-card">
                     <div className="token-card-top">
                       <span className="token-cell">
-                        <span className="token-icon" aria-hidden="true">{s.chain.nativeSymbol.slice(0, 1)}</span>
+                        <TokenIcon symbol={s.chain.nativeSymbol} />
                         <span className="token-symbol">{s.chain.nativeSymbol}</span>
                       </span>
                       <span className="mono strong">{s.nativeValueUsd !== null ? formatUsd(s.nativeValueUsd) : '—'}</span>
@@ -211,7 +229,7 @@ export function Results({ snapshot, shareUrl }: { snapshot: Snapshot; shareUrl: 
                     <article className="token-card" key={t.token.address}>
                       <div className="token-card-top">
                         <span className="token-cell">
-                          <span className="token-icon" aria-hidden="true">{t.token.symbol.slice(0, 1)}</span>
+                          <TokenIcon symbol={t.token.symbol} />
                           <span className="token-symbol">{t.token.symbol}</span>
                         </span>
                         <span className="mono strong">{t.valueUsd !== null ? formatUsd(t.valueUsd) : '—'}</span>
@@ -228,7 +246,7 @@ export function Results({ snapshot, shareUrl }: { snapshot: Snapshot; shareUrl: 
             )}
           </section>
 
-          <section className="panel" aria-labelledby="activity-title">
+          <section className="panel panel-activity" aria-labelledby="activity-title">
             <div className="panel-head">
               <div>
                 <h2 id="activity-title">Recent activity</h2>
@@ -281,9 +299,11 @@ export function Results({ snapshot, shareUrl }: { snapshot: Snapshot; shareUrl: 
             <p className="insight-metric-label">Stablecoin concentration</p>
             <p className="insight-metric-value mono">{formatPercent(totals.stablecoinSharePercent)}</p>
             <p className="insight-metric-sub">
-              {totals.stablecoinValueUsd > 0
-                ? `${formatUsd(totals.stablecoinValueUsd)} of priced value in stablecoins.`
-                : 'No stablecoin balance detected in the curated list.'}
+              {!s.prices
+                ? 'Price unavailable, so concentration cannot be computed.'
+                : totals.stablecoinValueUsd > 0
+                  ? `${formatUsd(totals.stablecoinValueUsd)} of priced value in stablecoins.`
+                  : 'No stablecoin balance detected in the curated list.'}
             </p>
           </div>
           <div className="insight-metric">
@@ -292,8 +312,10 @@ export function Results({ snapshot, shareUrl }: { snapshot: Snapshot; shareUrl: 
               {formatUnits(s.nativeRaw, 18)} {s.chain.nativeSymbol}
             </p>
             <p className="insight-metric-sub">
+              {gasInsight ? `${gasInsight.title}. ` : ''}
               Gas price <span className="mono">{formatUnits(s.gasPriceWei, 9, 3)} gwei</span> at block{' '}
               <span className="mono">{s.latestBlock.toLocaleString('en-US')}</span>.
+              Rule: native balance versus 210,000 gas.
             </p>
           </div>
 
@@ -315,7 +337,7 @@ export function Results({ snapshot, shareUrl }: { snapshot: Snapshot; shareUrl: 
         </aside>
       </div>
 
-      <div className="sticky-share">
+      <div className={`sticky-share${stickyVisible ? ' sticky-share-visible' : ''}`} aria-hidden={!stickyVisible}>
         <button type="button" className="btn btn-analyze sticky-btn"
           onClick={async () => { if (await copyText(shareUrl)) flash('link'); }}>
           {copied === 'link' ? 'Link copied' : 'Share snapshot'}
@@ -333,6 +355,21 @@ function ShareBar({ share, wide = false }: { share: number | null; wide?: boolea
         <span className="share-fill" style={{ width: `${Math.min(100, Math.max(0, share ?? 0))}%` }} />
       </span>
       <span className="mono share-pct">{formatPercent(share)}</span>
+    </span>
+  );
+}
+
+const TOKEN_GLYPHS: Record<string, string> = {
+  ETH: 'Ξ', WETH: 'W', USDT: '₮', USDC: '$', POL: 'P', MATIC: 'M',
+};
+
+function TokenIcon({ symbol }: { symbol: string }) {
+  const variant = symbol === 'USDT' ? ' token-icon-usdt'
+    : symbol === 'USDC' ? ' token-icon-usdc'
+    : symbol === 'WETH' ? ' token-icon-weth' : '';
+  return (
+    <span className={`token-icon${variant}`} aria-hidden="true">
+      {TOKEN_GLYPHS[symbol] ?? symbol.slice(0, 1)}
     </span>
   );
 }

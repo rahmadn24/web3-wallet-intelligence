@@ -76,7 +76,7 @@ export function InputBand(p: Props) {
               id="wallet-address"
               className="mono"
               value={p.address}
-              placeholder="0x... paste a public EVM address"
+              placeholder="0x... public EVM address"
               autoComplete="off"
               spellCheck={false}
               aria-invalid={Boolean(p.addressError)}
